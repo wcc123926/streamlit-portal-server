@@ -361,13 +361,13 @@ def manage_users_tab():
     
     non_admin_users = [u for u in existing_users if u['username'] != 'admin']
     
-    if len(existing_users) == 1 and not non_admin_users:
+    if not non_admin_users:
         st.subheader("👥 Existing Users")
         st.html("""
         <div class="no-apps">
             <div class="no-apps-icon">👤</div>
             <h3>No users yet</h3>
-            <p>Only the default admin account exists. Create your first user above.</p>
+            <p>Create your first user using the form above.</p>
         </div>
         """)
     else:
