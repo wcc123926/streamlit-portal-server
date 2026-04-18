@@ -259,158 +259,106 @@ def manage_apps_tab():
 
 def manage_users_tab():
     """Tab for managing users"""
-    st.subheader("👤 Add/Edit User")
-    st.info("💡 **How to use**: Select an existing user from the dropdown to edit, or choose 'Create New User' to add someone new.")
+    st.subheader("👤 User Management")
     
-    # Get existing users for editing
     existing_users = db.get_all_users()
     user_options = ["Create New User"] + [f"{user['username']} ({user['full_name'] or 'No Name'})" for user in existing_users]
     
-    # Determine default selection from session state (if edit button was clicked)
     default_index = 0
     if 'selected_user_edit' in st.session_state:
         saved_selection = st.session_state.selected_user_edit
         if saved_selection in user_options:
             default_index = user_options.index(saved_selection)
-            # Clear after use
             del st.session_state.selected_user_edit
     
     selected_user = st.selectbox("Select User", user_options, index=default_index)
     
-    # Show mode indicator
-    if selected_user == "Create New User":
-        st.info("📝 **Mode**: Creating a new user")
-    else:
-        st.success(f"📝 **Mode**: Editing user - {selected_user}")
+    is_editing = selected_user != "Create New User"
+    user_id = None
+    username = ""
+    full_name = ""
+    email = ""
+    password = ""
+    role = "user"
+    groups = ""
     
-    # Initialize form values
-    if selected_user == "Create New User":
-        username = ""
-        full_name = ""
-        email = ""
-        password = ""
-        role = "user"
-        groups = ""
-        user_id = None
-        is_editing = False
-    else:
-        # Parse selected user
-        user_info = next((user for user in existing_users 
-                         if f"{user['username']} ({user['full_name'] or 'No Name'})" == selected_user), None)
+    if is_editing:
+        user_info = next((u for u in existing_users 
+                         if f"{u['username']} ({u['full_name'] or 'No Name'})" == selected_user), None)
         if user_info:
             username = user_info['username']
             full_name = user_info['full_name'] or ""
             email = user_info['email'] or ""
-            password = ""  # Don't show existing password
             role = user_info['role']
             user_groups = db.get_user_groups(user_info['id'])
             groups = ', '.join(user_groups)
             user_id = user_info['id']
-            is_editing = True
     
     with st.form("user_form"):
         col1, col2 = st.columns(2)
         
         with col1:
-            username = st.text_input("Username", value=username, disabled=is_editing,
-                                   help="Username cannot be changed after creation")
-            full_name = st.text_input("Full Name", value=full_name,
-                                     help="Display name for the user")
-            email = st.text_input("Email", value=email,
-                                help="Contact email address")
+            username = st.text_input("Username", value=username, disabled=is_editing)
+            full_name = st.text_input("Full Name", value=full_name)
+            email = st.text_input("Email", value=email)
         
         with col2:
             if is_editing:
-                password = st.text_input("New Password (leave empty to keep current)", type="password", value="",
-                                       help="Only fill this if you want to change the password")
-                st.caption("💡 Leave password empty to keep the current password")
+                password = st.text_input("New Password (leave empty to keep)", type="password", value="")
             else:
-                password = st.text_input("Password", type="password", value=password,
-                                       help="Initial password for the new user")
-            role = st.selectbox("Role", ["user", "admin"], index=0 if role == "user" else 1,
-                               help="Admin = Full access to manage apps and users | User = Only access assigned apps")
-            groups = st.text_input("Groups (comma-separated)", value=groups, 
-                                 help="Groups determine which apps this user can access. e.g., developers, analysts, managers")
+                password = st.text_input("Password", type="password", value=password)
+            role = st.selectbox("Role", ["user", "admin"], index=0 if role == "user" else 1)
+            groups = st.text_input("Groups (comma-separated)", value=groups)
         
-        # Submit button text changes based on mode
-        submit_text = "💾 Update User" if is_editing else "👤 Create User"
+        submit_text = "Update User" if is_editing else "Create User"
         submitted = st.form_submit_button(submit_text, use_container_width=True)
         
         if submitted:
             if is_editing:
-                # Update existing user
-                if full_name or email or role or password or groups:
-                    # Show what's being updated
-                    changes = []
-                    if password:
-                        changes.append("🔑 Password")
-                    if full_name:
-                        changes.append("👤 Full Name")
-                    if email:
-                        changes.append("📧 Email")
-                    changes.append(f"🔐 Role ({role})")
-                    if groups:
-                        changes.append(f"👥 Groups ({groups})")
-                    
-                    if password:
-                        st.info(f"🔄 Updating: {', '.join(changes)}")
-                    
-                    # Update user basic info
-                    update_success = True
-                    if password:  # Only update password if provided
-                        update_success = db.update_user(user_id, username=None, password=password, 
-                                                       full_name=full_name, email=email, role=role)
-                    else:
-                        update_success = db.update_user(user_id, username=None, password=None, 
-                                                       full_name=full_name, email=email, role=role)
-                    
-                    # Update groups
-                    if update_success and groups is not None:
-                        group_list = [g.strip() for g in groups.split(',') if g.strip()]
-                        db.set_user_groups(user_id, group_list)
-                    
-                    if update_success:
-                        if password:
-                            st.success(f"✅ User '{username}' updated successfully! Password has been changed.")
-                        else:
-                            st.success(f"✅ User '{username}' updated successfully!")
-                        st.rerun()
-                    else:
-                        st.error(f"❌ Failed to update user '{username}'. Please check the input and try again.")
+                update_success = True
+                if password:
+                    update_success = db.update_user(user_id, username=None, password=password, 
+                                                   full_name=full_name, email=email, role=role)
                 else:
-                    st.warning("⚠️ No changes detected. Please modify at least one field to update.")
+                    update_success = db.update_user(user_id, username=None, password=None, 
+                                                   full_name=full_name, email=email, role=role)
+                
+                if update_success and groups is not None:
+                    group_list = [g.strip() for g in groups.split(',') if g.strip()]
+                    db.set_user_groups(user_id, group_list)
+                
+                if update_success:
+                    if password:
+                        st.success(f"✅ Updated: {username} (password changed)")
+                    else:
+                        st.success(f"✅ Updated: {username}")
+                    st.rerun()
+                else:
+                    st.error(f"❌ Failed to update: {username}")
             else:
-                # Create new user
                 if username and password:
-                    # Validate password strength (simple check)
                     if len(password) < 6:
-                        st.error("❌ Password is too short. Please use at least 6 characters.")
+                        st.error("❌ Password must be at least 6 characters")
                     else:
                         success = db.create_user(username, password, full_name, email, role)
                         if success:
-                            # Add user to groups
                             user = db.get_user_by_username(username)
                             if user and groups:
                                 group_list = [g.strip() for g in groups.split(',') if g.strip()]
-                                for group in group_list:
-                                    db.add_user_to_group(user['id'], group)
-                            
-                            st.success(f"✅ User '{username}' created successfully!")
-                            st.info(f"📋 User details: Role={role}, Groups={groups or 'None'}")
+                                for g in group_list:
+                                    db.add_user_to_group(user['id'], g)
+                            st.success(f"✅ Created: {username}")
                             st.rerun()
                         else:
-                            st.error(f"❌ Failed to create user '{username}'. Username might already exist.")
-                            st.warning("💡 Try using a different username.")
+                            st.error(f"❌ Username '{username}' already exists")
                 else:
                     if not username:
-                        st.error("❌ Please enter a username.")
+                        st.error("❌ Enter a username")
                     if not password:
-                        st.error("❌ Please enter a password.")
+                        st.error("❌ Enter a password")
     
-    # Display existing users with edit/delete options
     st.divider()
     
-    # Count non-admin users for better context
     non_admin_users = [u for u in existing_users if u['username'] != 'admin']
     
     if len(existing_users) == 1 and not non_admin_users:
@@ -418,13 +366,12 @@ def manage_users_tab():
         st.html("""
         <div class="no-apps">
             <div class="no-apps-icon">👤</div>
-            <h3>No additional users</h3>
-            <p>Only the default admin account exists. Create more users above to get started.</p>
+            <h3>No users yet</h3>
+            <p>Only the default admin account exists. Create your first user above.</p>
         </div>
         """)
     else:
         st.subheader("👥 Existing Users")
-        st.info("💡 **Tip**: Select a user from the dropdown above to edit their details. Click the trash icon to delete a user.")
         
         for user in existing_users:
             with st.container():
@@ -433,72 +380,64 @@ def manage_users_tab():
                 with col1:
                     st.write(f"**{user['username']}**")
                     if user['full_name']:
-                        st.caption(f"👤 {user['full_name']}")
+                        st.caption(f"{user['full_name']}")
                     if user['email']:
                         st.caption(f"📧 {user['email']}")
                 
                 with col2:
-                    role_badge = "🔑 Admin" if user['role'] == 'admin' else "👤 User"
-                    st.write(role_badge)
+                    role_badge = "Admin" if user['role'] == 'admin' else "User"
+                    st.write(f"**{role_badge}**")
                     user_groups = db.get_user_groups(user['id'])
                     if user_groups:
                         st.caption(f"Groups: {', '.join(user_groups)}")
                     else:
-                        st.caption("No groups assigned")
+                        st.caption("No groups")
                 
                 with col3:
-                    status = "🟢 Active" if user['is_active'] else "🔴 Inactive"
+                    status = "Active" if user['is_active'] else "Inactive"
                     st.write(status)
                     if user['last_login']:
                         last_login = pd.to_datetime(user['last_login']).strftime('%Y-%m-%d %H:%M')
-                        st.caption(f"Last login: {last_login}")
+                        st.caption(f"Last: {last_login}")
                     else:
                         st.caption("Never logged in")
                 
                 with col4:
-                    if st.button("✏️ Edit", key=f"edit_user_{user['id']}", 
-                               help=f"Edit user: {user['username']}", use_container_width=True):
-                        # Store selected user in session state for the selectbox
+                    if st.button("Edit", key=f"edit_user_{user['id']}", use_container_width=True):
                         st.session_state.selected_user_edit = f"{user['username']} ({user['full_name'] or 'No Name'})"
                         st.rerun()
                 
                 with col5:
-                    # Prevent deleting the admin user or current user
                     can_delete = (user['username'] != 'admin' and 
                                 user['id'] != st.session_state.user['id'])
                     
                     if can_delete:
-                        if st.button("🗑️", key=f"delete_user_{user['id']}", 
-                                   help=f"Delete user: {user['username']}", use_container_width=True):
-                            # Store confirmation request in session state
+                        if st.button("🗑️", key=f"delete_user_{user['id']}", use_container_width=True):
                             st.session_state.delete_confirm_user_id = user['id']
                             st.session_state.delete_confirm_username = user['username']
                             st.rerun()
                     else:
                         st.button("🔒", key=f"protected_user_{user['id']}", 
-                                disabled=True, help="Cannot delete: Admin or current user", use_container_width=True)
+                                disabled=True, use_container_width=True)
                 
                 st.divider()
     
-    # Handle delete confirmation
     if 'delete_confirm_user_id' in st.session_state:
         user_id = st.session_state.delete_confirm_user_id
         username = st.session_state.delete_confirm_username
         
-        st.error(f"⚠️ **Confirm Deletion**")
-        st.warning(f"Are you sure you want to delete user **{username}**? This action cannot be undone.")
+        st.error(f"⚠️ Delete user: {username}")
         
         col1, col2 = st.columns([1, 1])
         with col1:
-            if st.button("✅ Yes, Delete", key="confirm_delete_yes", use_container_width=True):
+            if st.button("✅ Confirm Delete", key="confirm_delete_yes", use_container_width=True):
                 if db.delete_user(user_id):
-                    st.success(f"✅ User '{username}' deleted successfully!")
-                    # Clear confirmation state
+                    st.success(f"✅ Deleted: {username}")
                     del st.session_state.delete_confirm_user_id
                     del st.session_state.delete_confirm_username
                     st.rerun()
                 else:
-                    st.error(f"❌ Failed to delete user '{username}'. Please try again.")
+                    st.error(f"❌ Failed to delete: {username}")
         with col2:
             if st.button("❌ Cancel", key="confirm_delete_no", use_container_width=True):
                 del st.session_state.delete_confirm_user_id
@@ -507,294 +446,104 @@ def manage_users_tab():
 
 def manage_permissions_tab():
     """Tab for managing group permissions"""
-    st.subheader("🔐 Groups & Permissions")
-    st.info("💡 **How permissions work**: Control which user groups can access each app. 'Public' means anyone can access. 'No groups selected' means no one can access.")
+    st.subheader("🔐 App Permissions")
     
     apps = db.get_all_apps()
     all_groups = db.get_all_groups()
     
-    # Check for empty states
     if not apps:
         st.html("""
         <div class="no-apps">
             <div class="no-apps-icon">📱</div>
-            <h3>No apps configured</h3>
-            <p>You need to add applications first before setting permissions.</p>
+            <h3>No apps yet</h3>
+            <p>Add apps first to configure permissions.</p>
         </div>
         """)
-        st.info("👉 Go to '📱 Manage Apps' tab to add your first application.")
+        st.info("👉 Go to '📱 Manage Apps' tab to add an app.")
         return
     
     if not all_groups:
-        st.warning("⚠️ **No user groups found**")
-        st.info("""
-        **Why groups matter**: Groups let you control access to apps. For example:
-        - Create users in the `developers` group to give them access to dev tools
-        - Create users in the `analysts` group to give them access to analytics apps
-        
-        **How to create groups**: When adding or editing a user, enter group names in the 'Groups' field.
-        """)
+        st.warning("⚠️ No user groups found")
+        st.info("💡 Groups are created when you edit users. Go to '👥 Manage Users' and add groups to users.")
         st.divider()
-    
-    st.subheader("📋 Configure App Permissions")
     
     col1, col2 = st.columns([2, 1])
     
     with col1:
-        selected_app = st.selectbox(
-            "Select App to Configure", 
-            [f"{app['name']} (Port {app['port']})" for app in apps],
-            help="Choose which application you want to set permissions for"
-        )
+        selected_app = st.selectbox("Select App", [f"{app['name']} (Port {app['port']})" for app in apps])
     
     with col2:
-        st.metric("Available Groups", len(all_groups), 
-                  help="Number of unique groups across all users")
+        st.metric("Groups", len(all_groups))
     
     if selected_app:
         app_info = next((app for app in apps if f"{app['name']} (Port {app['port']})" == selected_app), None)
         
         if app_info:
-            st.divider()
-            
-            # Get current permissions
             conn = db.get_connection()
             cursor = conn.cursor()
             cursor.execute('SELECT group_name FROM app_permissions WHERE app_id = ?', (app_info['id'],))
             current_groups = [row[0] for row in cursor.fetchall()]
             conn.close()
             
-            # Display app info card
-            col_app1, col_app2, col_app3 = st.columns([3, 2, 2])
+            available_groups = ["🌐 Public"] + all_groups
             
-            with col_app1:
-                st.subheader(f"📱 {app_info['name']}")
-                if app_info['description']:
-                    st.caption(app_info['description'])
-            
-            with col_app2:
-                st.metric("Port", app_info['port'])
-            
-            with col_app3:
-                # Check if app has any permissions
-                has_any_permission = len(current_groups) > 0
-                has_public = "__public__" in current_groups
-                
-                if has_public:
-                    st.metric("Access", "🌐 Public", 
-                             help="All users can access this app")
-                elif has_any_permission:
-                    st.metric("Access", "🔒 Restricted", 
-                             help=f"Only {len([g for g in current_groups if g != '__public__'])} group(s) can access")
-                else:
-                    st.metric("Access", "🚫 Locked", 
-                             help="No users can access this app")
-            
-            st.divider()
-            
-            # Add special "Public" option to groups list
-            available_groups = ["🌐 Public (All Users)"] + all_groups
-            
-            # Map current groups to include Public option if present
             display_current_groups = []
-            has_public_access = "__public__" in current_groups
+            has_public = "__public__" in current_groups
             
-            if has_public_access:
-                display_current_groups.append("🌐 Public (All Users)")
-            
-            # Add other groups (excluding the special __public__ marker)
+            if has_public:
+                display_current_groups.append("🌐 Public")
             display_current_groups.extend([g for g in current_groups if g != "__public__"])
             
-            # Permission configuration section
-            st.subheader("⚙️ Permission Settings")
-            
-            # Multi-select for groups
             selected_groups = st.multiselect(
-                "Which groups can access this app?",
+                "Who can access this app?",
                 options=available_groups,
-                default=display_current_groups,
-                help="🌐 Public (All Users) = Anyone can access this app, regardless of group membership"
+                default=display_current_groups
             )
             
-            # Show current access level preview
-            st.divider()
-            st.subheader("👁️ Access Preview")
-            
-            if "🌐 Public (All Users)" in selected_groups:
-                st.success("""
-                🌐 **Public Access Enabled**
-                
-                ✅ **Who can access**: ALL users (including users not in any group)
-                ✅ **Use case**: Apps that should be available to everyone in your organization
-                """)
-                
-                # Show warning if public + other groups selected
+            if "🌐 Public" in selected_groups:
+                st.success("🌐 Public: All users can access this app")
                 if len(selected_groups) > 1:
-                    st.warning("""
-                    ⚠️ **Note**: You selected 'Public' along with other groups. 
-                    When 'Public' is enabled, **everyone can access** - the other group selections don't add any additional restrictions.
-                    """)
+                    st.info("💡 Public takes priority - other groups don't matter")
             elif selected_groups:
-                group_names = [g for g in selected_groups if g != "🌐 Public (All Users)"]
-                if group_names:
-                    st.info(f"""
-                    🔒 **Group-Only Access**
-                    
-                    ✅ **Who can access**: Only users in these groups: {', '.join(group_names)}
-                    ✅ **Number of groups**: {len(group_names)}
-                    ⚠️ **Users not in these groups will NOT see this app**
-                    """)
+                group_names = [g for g in selected_groups if g != "🌐 Public"]
+                st.info(f"🔒 Restricted: Only {', '.join(group_names)}")
             else:
-                st.error("""
-                🚫 **No Access Configured**
-                
-                ❌ **Who can access**: NO ONE (not even admins will see this app on their dashboard)
-                ⚠️ **This app is effectively hidden**
-                
-                **To fix this**:
-                1. Select '🌐 Public (All Users)' to make it available to everyone
-                2. OR select specific groups that should have access
-                """)
+                st.error("🚫 Locked: No one can access this app")
+                st.info("💡 Select 'Public' or specific groups to grant access")
             
-            st.divider()
-            
-            # Calculate what changed (for feedback)
             original_set = set(display_current_groups)
             new_set = set(selected_groups)
-            
             added = new_set - original_set
             removed = original_set - new_set
             
             if added or removed:
-                st.subheader("📋 Pending Changes")
-                
                 changes_col1, changes_col2 = st.columns(2)
-                
                 with changes_col1:
                     if added:
-                        st.success(f"✅ Will be ADDED: {', '.join(added)}")
-                    else:
-                        st.info("ℹ️ No groups will be added")
-                
+                        st.success(f"+ Add: {', '.join(added)}")
                 with changes_col2:
                     if removed:
-                        st.warning(f"⚠️ Will be REMOVED: {', '.join(removed)}")
-                    else:
-                        st.info("ℹ️ No groups will be removed")
+                        st.warning(f"- Remove: {', '.join(removed)}")
             
-            # Update button with confirmation
-            update_button = st.button(
-                "💾 Save Permission Changes", 
-                type="primary",
-                use_container_width=True,
-                help="Click to apply these permission changes"
-            )
-            
-            if update_button:
-                # Convert display groups back to database groups
+            if st.button("💾 Save", type="primary", use_container_width=True):
                 db_groups = []
-                
-                if "🌐 Public (All Users)" in selected_groups:
+                if "🌐 Public" in selected_groups:
                     db_groups.append("__public__")
-                
-                # Add regular groups (excluding Public option)
-                regular_groups = [g for g in selected_groups if g != "🌐 Public (All Users)"]
+                regular_groups = [g for g in selected_groups if g != "🌐 Public"]
                 db_groups.extend(regular_groups)
                 
-                with st.spinner("🔄 Updating permissions..."):
-                    success = db.set_app_permissions(app_info['id'], db_groups)
+                success = db.set_app_permissions(app_info['id'], db_groups)
                 
                 if success:
-                    st.divider()
-                    st.balloons()
-                    
                     if "__public__" in db_groups:
-                        st.success(f"""
-                        ✅ **Permissions Updated Successfully!**
-                        
-                        📱 App: **{app_info['name']}**
-                        🌐 **New Status**: **PUBLIC** - All users can now access this app
-                        """)
+                        st.success(f"✅ Saved: {app_info['name']} is now PUBLIC")
                     elif db_groups:
-                        group_count = len(db_groups)
-                        st.success(f"""
-                        ✅ **Permissions Updated Successfully!**
-                        
-                        📱 App: **{app_info['name']}**
-                        🔒 **New Status**: Restricted to {group_count} group(s)
-                        👥 Groups: {', '.join(db_groups)}
-                        """)
+                        st.success(f"✅ Saved: {app_info['name']} restricted to {len(db_groups)} group(s)")
                     else:
-                        st.warning(f"""
-                        ⚠️ **Permissions Updated**
-                        
-                        📱 App: **{app_info['name']}**
-                        🚫 **New Status**: **NO ACCESS** - No users can access this app
-                        
-                        💡 If this was unintended, select 'Public' or specific groups above.
-                        """)
-                    
-                    # Show summary of changes
-                    if added:
-                        st.info(f"✅ Added access for: {', '.join(added)}")
-                    if removed:
-                        st.info(f"❌ Removed access for: {', '.join(removed)}")
-                    
+                        st.warning(f"⚠️ Saved: {app_info['name']} is now LOCKED (no access)")
                     st.rerun()
                 else:
-                    st.error(f"""
-                    ❌ **Failed to update permissions**
-                    
-                    Something went wrong while saving permissions for '{app_info['name']}'.
-                    
-                    **Please try:**
-                    1. Refresh the page and try again
-                    2. Check if the app still exists in the database
-                    """)
-            
-            # Show helpful information about groups
-            st.divider()
-            st.subheader("💡 Tips & Info")
-            
-            with st.expander("📖 How do permissions work?", expanded=False):
-                st.markdown("""
-                **Permission Hierarchy:**
-                
-                1. **🌐 Public Access** (highest priority)
-                   - If selected, ALL users can access the app
-                   - Other group selections are irrelevant when Public is enabled
-                
-                2. **🔒 Group-Based Access**
-                   - Only users who are members of at least one selected group can access the app
-                   - Users must be explicitly added to groups (edit a user to set their groups)
-                
-                3. **🚫 No Access** (if nothing selected)
-                   - The app won't appear on ANY user's dashboard
-                   - Useful for temporarily disabling access to an app
-                
-                **Admin Exception:**
-                - Admins can still configure permissions for locked apps
-                - But locked apps won't appear on admins' dashboards either
-                """)
-            
-            with st.expander("👥 How to create and manage groups?", expanded=False):
-                st.markdown("""
-                **Groups are created automatically when you assign them to users.**
-                
-                **To create a group:**
-                1. Go to '👥 Manage Users' tab
-                2. Edit an existing user or create a new one
-                3. In the 'Groups' field, type group names (comma-separated)
-                   - Example: `developers, analysts, team-leads`
-                4. Save the user
-                
-                **The group will automatically appear in the permissions dropdown.**
-                
-                **Best Practices:**
-                - Use consistent naming (e.g., lowercase, hyphens instead of spaces)
-                - Group users by department or role
-                - Remember: A user can be in multiple groups
-                """)
+                    st.error(f"❌ Failed to save permissions for {app_info['name']}")
 
 def main_dashboard():
     """Main dashboard for users"""
