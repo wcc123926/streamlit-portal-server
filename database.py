@@ -564,6 +564,41 @@ class StreamlitPortalDB:
         conn.close()
         return [group[0] for group in groups]
 
+    def get_users_in_group(self, group_name: str) -> List[Dict]:
+        """Get all users in a specific group"""
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT DISTINCT u.id, u.username, u.full_name, u.email, u.role
+            FROM users u
+            JOIN user_groups ug ON u.id = ug.user_id
+            WHERE ug.group_name = ? AND u.is_active = 1
+            ORDER BY u.username
+        ''', (group_name,))
+        users = cursor.fetchall()
+        conn.close()
+        return [{
+            'id': user[0],
+            'username': user[1],
+            'full_name': user[2],
+            'email': user[3],
+            'role': user[4]
+        } for user in users]
+
+    def get_group_user_count(self, group_name: str) -> int:
+        """Get count of users in a group"""
+        conn = self.get_connection()
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT COUNT(DISTINCT u.id)
+            FROM users u
+            JOIN user_groups ug ON u.id = ug.user_id
+            WHERE ug.group_name = ? AND u.is_active = 1
+        ''', (group_name,))
+        count = cursor.fetchone()[0]
+        conn.close()
+        return count
+
     def generate_access_token(self, user_id: int, app_id: int, hours: int = 24) -> str:
         """Generate a secure access token for user-app combination"""
         import secrets
