@@ -397,7 +397,8 @@ def manage_users_tab():
                     app_count = len(accessible_apps)
                     
                     if user['role'] == 'admin':
-                        st.caption(f"📱 Access: {app_count} app{'s' if app_count != 1 else ''} (Admin)")
+                        st.caption(f"📱 Access: {app_count} app{'s' if app_count != 1 else ''}")
+                        st.caption("   (Admin: sees all apps, not affected by permissions)")
                     else:
                         if app_count > 0:
                             app_names = [app['name'] for app in accessible_apps[:3]]
@@ -520,21 +521,28 @@ def manage_permissions_tab():
             current_groups = [row[0] for row in cursor.fetchall()]
             conn.close()
             
+            current_regular_groups = [g for g in current_groups if g != "__public__"]
+            all_groups_combined = list(set(all_groups + current_regular_groups))
+            all_groups_combined.sort()
+            
             group_display_map = {}
             group_display_map["🌐 Public"] = "🌐 Public"
-            for g in all_groups:
+            for g in all_groups_combined:
                 user_count = db.get_group_user_count(g)
-                group_display_map[g] = f"{g} ({user_count})"
+                if user_count > 0:
+                    group_display_map[g] = f"{g} ({user_count})"
+                else:
+                    group_display_map[g] = f"{g} (0 users - no members)"
             
-            available_groups_with_count = ["🌐 Public"] + [group_display_map[g] for g in all_groups]
+            available_groups_with_count = ["🌐 Public"] + [group_display_map[g] for g in all_groups_combined]
             
             display_current_groups = []
             has_public = "__public__" in current_groups
             
             if has_public:
                 display_current_groups.append("🌐 Public")
-            for g in current_groups:
-                if g != "__public__" and g in group_display_map:
+            for g in current_regular_groups:
+                if g in group_display_map:
                     display_current_groups.append(group_display_map[g])
             
             selected_groups_with_count = st.multiselect(
@@ -548,20 +556,20 @@ def manage_permissions_tab():
                 if g == "🌐 Public":
                     selected_groups.append(g)
                 else:
-                    for original_g in all_groups:
-                        if g.startswith(original_g + " ("):
+                    for original_g in all_groups_combined:
+                        if g == group_display_map.get(original_g, ""):
                             selected_groups.append(original_g)
                             break
             
             if "🌐 Public" in selected_groups:
                 st.success("🌐 Public: All users can access")
                 if len(selected_groups) > 1:
-                    st.info("💡 Public takes priority")
+                    st.info("💡 Public takes priority - other groups are redundant")
             elif selected_groups:
                 st.info(f"🔒 Restricted: {', '.join(selected_groups)}")
             else:
                 st.error("🚫 Locked: No users can access")
-                st.info("💡 Select groups to grant access")
+                st.info("💡 Select 'Public' or groups to grant access")
             
             original_set = set(display_current_groups)
             new_set = set(selected_groups_with_count)
@@ -591,23 +599,35 @@ def manage_permissions_tab():
                         st.session_state.permission_save_success = {
                             'app_name': app_info['name'],
                             'access_type': 'public',
-                            'details': ''
+                            'details': '',
+                            'group_count': 0,
+                            'total_users': 'All'
                         }
                     elif db_groups:
-                        group_details = []
+                        group_count = len(db_groups)
+                        total_users = 0
+                        group_details_list = []
                         for g in db_groups:
                             user_count = db.get_group_user_count(g)
-                            group_details.append(f"{g} ({user_count})")
+                            total_users += user_count
+                            if user_count > 0:
+                                group_details_list.append(f"{g} ({user_count})")
+                            else:
+                                group_details_list.append(f"{g} (0 users)")
                         st.session_state.permission_save_success = {
                             'app_name': app_info['name'],
                             'access_type': 'restricted',
-                            'details': ', '.join(group_details)
+                            'details': ', '.join(group_details_list),
+                            'group_count': group_count,
+                            'total_users': total_users
                         }
                     else:
                         st.session_state.permission_save_success = {
                             'app_name': app_info['name'],
                             'access_type': 'locked',
-                            'details': ''
+                            'details': '',
+                            'group_count': 0,
+                            'total_users': 0
                         }
                     st.rerun()
                 else:
