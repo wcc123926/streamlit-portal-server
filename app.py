@@ -395,10 +395,19 @@ def manage_users_tab():
                     
                     accessible_apps = db.get_accessible_apps(user['id'])
                     app_count = len(accessible_apps)
-                    if app_count > 0:
-                        st.caption(f"📱 Access: {app_count} app{'s' if app_count != 1 else ''}")
+                    
+                    if user['role'] == 'admin':
+                        st.caption(f"📱 Access: {app_count} app{'s' if app_count != 1 else ''} (Admin)")
                     else:
-                        st.caption("📱 Access: 0 apps")
+                        if app_count > 0:
+                            app_names = [app['name'] for app in accessible_apps[:3]]
+                            if len(accessible_apps) > 3:
+                                app_names.append(f"...+{len(accessible_apps)-3}")
+                            st.caption(f"📱 Access: {app_count} app{'s' if app_count != 1 else ''}")
+                            st.caption(f"   → {', '.join(app_names)}")
+                        else:
+                            st.error("🚫 No app access")
+                            st.caption("   This user cannot access any apps")
                 
                 with col3:
                     status = "Active" if user['is_active'] else "Inactive"
@@ -474,6 +483,25 @@ def manage_permissions_tab():
         st.info("💡 Groups are created when you edit users. Go to '👥 Manage Users' and add groups to users.")
         st.divider()
     
+    if 'permission_save_success' in st.session_state:
+        save_info = st.session_state.permission_save_success
+        app_name = save_info['app_name']
+        access_type = save_info['access_type']
+        details = save_info['details']
+        
+        st.success(f"✅ Saved: {app_name} permissions updated")
+        
+        if access_type == 'public':
+            st.info("🌐 This app is now PUBLIC - all users can access it")
+        elif access_type == 'restricted':
+            st.info(f"🔒 This app is now RESTRICTED - {details}")
+        else:
+            st.warning("🚫 This app is now LOCKED - no users can access it")
+        
+        st.info("👉 Switch to '👥 Manage Users' tab to verify user access counts")
+        
+        del st.session_state.permission_save_success
+    
     col1, col2 = st.columns([2, 1])
     
     with col1:
@@ -496,7 +524,7 @@ def manage_permissions_tab():
             group_display_map["🌐 Public"] = "🌐 Public"
             for g in all_groups:
                 user_count = db.get_group_user_count(g)
-                group_display_map[g] = f"{g} ({user_count} user{'s' if user_count != 1 else ''})"
+                group_display_map[g] = f"{g} ({user_count})"
             
             available_groups_with_count = ["🌐 Public"] + [group_display_map[g] for g in all_groups]
             
@@ -526,14 +554,14 @@ def manage_permissions_tab():
                             break
             
             if "🌐 Public" in selected_groups:
-                st.success("🌐 Public: All users can access this app")
+                st.success("🌐 Public: All users can access")
                 if len(selected_groups) > 1:
-                    st.info("💡 Public takes priority - other groups don't matter")
+                    st.info("💡 Public takes priority")
             elif selected_groups:
-                st.info(f"🔒 Restricted: Only {', '.join(selected_groups)}")
+                st.info(f"🔒 Restricted: {', '.join(selected_groups)}")
             else:
-                st.error("🚫 Locked: No one can access this app")
-                st.info("💡 Select 'Public' or specific groups to grant access")
+                st.error("🚫 Locked: No users can access")
+                st.info("💡 Select groups to grant access")
             
             original_set = set(display_current_groups)
             new_set = set(selected_groups_with_count)
@@ -559,42 +587,29 @@ def manage_permissions_tab():
                 success = db.set_app_permissions(app_info['id'], db_groups)
                 
                 if success:
-                    st.divider()
-                    st.subheader("✅ Configuration Saved")
-                    
                     if "__public__" in db_groups:
-                        st.success(f"""
-                        **{app_info['name']}** is now **PUBLIC**
-                        
-                        🌐 Who can access: All users
-                        💡 This app will appear on every user's dashboard
-                        """)
+                        st.session_state.permission_save_success = {
+                            'app_name': app_info['name'],
+                            'access_type': 'public',
+                            'details': ''
+                        }
                     elif db_groups:
-                        group_count = len(db_groups)
-                        total_users = 0
                         group_details = []
                         for g in db_groups:
                             user_count = db.get_group_user_count(g)
-                            total_users += user_count
-                            group_details.append(f"- {g} ({user_count} user{'s' if user_count != 1 else ''})")
-                        
-                        st.success(f"""
-                        **{app_info['name']}** is now **RESTRICTED**
-                        
-                        🔒 Who can access:
-                        {chr(10).join(group_details)}
-                        
-                        👥 Total affected users: ~{total_users}
-                        """)
+                            group_details.append(f"{g} ({user_count})")
+                        st.session_state.permission_save_success = {
+                            'app_name': app_info['name'],
+                            'access_type': 'restricted',
+                            'details': ', '.join(group_details)
+                        }
                     else:
-                        st.warning(f"""
-                        **{app_info['name']}** is now **LOCKED**
-                        
-                        🚫 Who can access: No one
-                        💡 This app will not appear on any user's dashboard
-                        """)
-                    
-                    st.info("👉 Go to '👥 Manage Users' tab to verify user access counts")
+                        st.session_state.permission_save_success = {
+                            'app_name': app_info['name'],
+                            'access_type': 'locked',
+                            'details': ''
+                        }
+                    st.rerun()
                 else:
                     st.error(f"❌ Failed to save permissions for {app_info['name']}")
 
